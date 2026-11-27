@@ -4,15 +4,120 @@ import crypto from 'crypto';
 
 export type ExportFormat = 'xlsx' | 'csv' | 'tsv' | 'json';
 
+export interface UniverColorStyle {
+  rgb?: string | null;
+}
+
+export interface UniverBorderStyleData {
+  s: number;
+  cl: UniverColorStyle;
+}
+
+export interface UniverBorderData {
+  t?: UniverBorderStyleData | null;
+  r?: UniverBorderStyleData | null;
+  b?: UniverBorderStyleData | null;
+  l?: UniverBorderStyleData | null;
+}
+
+export interface UniverTextDecoration {
+  s: number;
+}
+
+export interface UniverStyleData {
+  ff?: string | null;
+  fs?: number;
+  it?: number;
+  bl?: number;
+  ul?: UniverTextDecoration;
+  st?: UniverTextDecoration;
+  bg?: UniverColorStyle | null;
+  bd?: UniverBorderData | null;
+  cl?: UniverColorStyle | null;
+  n?: { pattern: string } | null;
+  ht?: number | null;
+  vt?: number | null;
+  tb?: number | null;
+}
+
+export interface UniverCellData {
+  v?: string | number | boolean | null;
+  t?: number | null;
+  f?: string | null;
+  s?: UniverStyleData | string | null;
+  p?: {
+    body?: {
+      dataStream?: string;
+    };
+  } | null;
+}
+
+export interface UniverRowData {
+  h?: number;
+  hd?: number;
+}
+
+export interface UniverColumnData {
+  w?: number;
+  hd?: number;
+}
+
+export interface UniverMergeRange {
+  startRow: number;
+  startColumn: number;
+  endRow: number;
+  endColumn: number;
+}
+
+export interface UniverFreeze {
+  xSplit: number;
+  ySplit: number;
+  startRow: number;
+  startColumn: number;
+}
+
+export interface UniverWorksheetData {
+  id: string;
+  name: string;
+  tabColor?: string;
+  hidden?: number;
+  freeze?: UniverFreeze;
+  rowCount?: number;
+  columnCount?: number;
+  defaultColumnWidth?: number;
+  defaultRowHeight?: number;
+  mergeData?: UniverMergeRange[];
+  cellData?: Record<string, Record<string, UniverCellData>>;
+  rowData?: Record<string, UniverRowData>;
+  columnData?: Record<string, UniverColumnData>;
+  showGridlines?: number;
+}
+
 export interface UniverWorkbookSnapshot {
   id: string;
   name: string;
   appVersion?: string;
   locale?: string;
-  styles: Record<string, any>;
+  styles: Record<string, UniverStyleData | null>;
   sheetOrder: string[];
-  sheets: Record<string, any>;
+  sheets: Record<string, Partial<UniverWorksheetData>>;
   resources?: Array<{ name: string; data: string }>;
+}
+
+interface RichTextRun {
+  text: string;
+}
+
+interface RichTextValue {
+  richText: RichTextRun[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isRichTextValue(value: unknown): value is RichTextValue {
+  return isRecord(value) && Array.isArray(value.richText);
 }
 
 const EXCEL_THEME_COLORS: Record<number, string> = {
@@ -53,7 +158,10 @@ function toExcelArgb(rgb?: string | null): string | undefined {
     if (hex.length === 6) return `FF${hex.toUpperCase()}`;
     if (hex.length === 8) return hex.toUpperCase();
     if (hex.length === 3) {
-      const expanded = hex.split('').map((c) => c + c).join('');
+      const expanded = hex
+        .split('')
+        .map((c) => c + c)
+        .join('');
       return `FF${expanded.toUpperCase()}`;
     }
   }
@@ -67,7 +175,6 @@ function toExcelArgb(rgb?: string | null): string | undefined {
   return undefined;
 }
 
-// Convert JS Date (UTC components) to Excel 1900-epoch serial number
 function dateToExcelSerial(date: Date): number {
   const utcMs = Date.UTC(
     date.getUTCFullYear(),
@@ -89,7 +196,10 @@ function excelSerialToDate(serial: number): Date {
 
 function isDateNumFmt(pattern?: string): boolean {
   if (!pattern) return false;
-  const stripped = pattern.replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '').toLowerCase();
+  const stripped = pattern
+    .replace(/"[^"]*"/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .toLowerCase();
   return /[ymdhis]/.test(stripped) && !/#|0\.0/.test(stripped);
 }
 
@@ -101,12 +211,7 @@ function colLettersToIndex(letters: string): number {
   return idx - 1;
 }
 
-function parseA1Range(a1Range: string): {
-  startRow: number;
-  startColumn: number;
-  endRow: number;
-  endColumn: number;
-} | null {
+function parseA1Range(a1Range: string): UniverMergeRange | null {
   const match = a1Range.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/i);
   if (!match) return null;
   const startColumn = colLettersToIndex(match[1].toUpperCase());
@@ -199,7 +304,7 @@ function mapExcelHAlign(align?: ExcelJS.Alignment['horizontal']): number | undef
   }
 }
 
-function mapUniverHAlign(ht?: number): ExcelJS.Alignment['horizontal'] | undefined {
+function mapUniverHAlign(ht?: number | null): ExcelJS.Alignment['horizontal'] | undefined {
   switch (ht) {
     case 1:
       return 'left';
@@ -230,7 +335,7 @@ function mapExcelVAlign(align?: ExcelJS.Alignment['vertical']): number | undefin
   }
 }
 
-function mapUniverVAlign(vt?: number): ExcelJS.Alignment['vertical'] | undefined {
+function mapUniverVAlign(vt?: number | null): ExcelJS.Alignment['vertical'] | undefined {
   switch (vt) {
     case 1:
       return 'top';
@@ -243,8 +348,8 @@ function mapUniverVAlign(vt?: number): ExcelJS.Alignment['vertical'] | undefined
   }
 }
 
-function extractExcelCellStyle(cell: ExcelJS.Cell, forceDateFmt?: boolean): Record<string, any> | null {
-  const style: Record<string, any> = {};
+function extractExcelCellStyle(cell: ExcelJS.Cell, forceDateFmt?: boolean): UniverStyleData | null {
+  const style: UniverStyleData = {};
 
   if (cell.font) {
     if (cell.font.name) style.ff = cell.font.name;
@@ -263,7 +368,7 @@ function extractExcelCellStyle(cell: ExcelJS.Cell, forceDateFmt?: boolean): Reco
   }
 
   if (cell.border) {
-    const bd: Record<string, any> = {};
+    const bd: UniverBorderData = {};
     const sides: Array<['top' | 'right' | 'bottom' | 'left', 't' | 'r' | 'b' | 'l']> = [
       ['top', 't'],
       ['right', 'r'],
@@ -288,7 +393,7 @@ function extractExcelCellStyle(cell: ExcelJS.Cell, forceDateFmt?: boolean): Reco
     const vt = mapExcelVAlign(cell.alignment.vertical);
     if (ht) style.ht = ht;
     if (vt) style.vt = vt;
-    if (cell.alignment.wrapText) style.tb = 3; // WrapStrategy.WRAP
+    if (cell.alignment.wrapText) style.tb = 3;
   }
 
   if (cell.numFmt && cell.numFmt !== 'General') {
@@ -302,10 +407,10 @@ function extractExcelCellStyle(cell: ExcelJS.Cell, forceDateFmt?: boolean): Reco
 
 class StyleDeduplicator {
   private hashToId = new Map<string, string>();
-  public styles: Record<string, any> = {};
+  public styles: Record<string, UniverStyleData> = {};
   private counter = 1;
 
-  register(styleObj: Record<string, any> | null): string | undefined {
+  register(styleObj: UniverStyleData | null): string | undefined {
     if (!styleObj || Object.keys(styleObj).length === 0) return undefined;
     const key = JSON.stringify(styleObj);
     const existing = this.hashToId.get(key);
@@ -317,7 +422,7 @@ class StyleDeduplicator {
   }
 }
 
-function getUniverCellPlainValue(cell: any): string | number | boolean | null {
+function getUniverCellPlainValue(cell: UniverCellData | undefined): string | number | boolean | null {
   if (!cell) return null;
   if (cell.v !== undefined && cell.v !== null) return cell.v;
   if (cell.p?.body?.dataStream) {
@@ -327,9 +432,9 @@ function getUniverCellPlainValue(cell: any): string | number | boolean | null {
 }
 
 function resolveUniverStyle(
-  styleRef: any,
-  workbookStyles: Record<string, any>
-): Record<string, any> | null {
+  styleRef: UniverCellData['s'],
+  workbookStyles: Record<string, UniverStyleData | null>
+): UniverStyleData | null {
   if (!styleRef) return null;
   if (typeof styleRef === 'string') {
     return workbookStyles[styleRef] || null;
@@ -362,7 +467,7 @@ export async function importBufferToWorkbookData(
   }
 
   if (ext === 'json') {
-    const raw = JSON.parse(buffer.toString('utf8'));
+    const raw: unknown = JSON.parse(buffer.toString('utf8'));
     return importJsonData(raw, id, baseName);
   }
 
@@ -377,25 +482,25 @@ async function importXlsxBuffer(
   workbookName: string
 ): Promise<UniverWorkbookSnapshot> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer as any);
+  const arrayBuffer = new Uint8Array(buffer).buffer;
+  await workbook.xlsx.load(arrayBuffer);
 
   const stylePool = new StyleDeduplicator();
   const sheetOrder: string[] = [];
-  const sheets: Record<string, any> = {};
+  const sheets: Record<string, Partial<UniverWorksheetData>> = {};
 
   workbook.worksheets.forEach((ws, wsIdx) => {
     const sheetId = `sheet-${String(wsIdx + 1).padStart(2, '0')}`;
     sheetOrder.push(sheetId);
 
-    const cellData: Record<string, Record<string, any>> = {};
-    const rowData: Record<string, any> = {};
-    const columnData: Record<string, any> = {};
+    const cellData: Record<string, Record<string, UniverCellData>> = {};
+    const rowData: Record<string, UniverRowData> = {};
+    const columnData: Record<string, UniverColumnData> = {};
     let maxRow = 0;
     let maxCol = 0;
 
-    // Column widths & hidden state
     ws.columns?.forEach((col, cIdx) => {
-      const colObj: Record<string, any> = {};
+      const colObj: UniverColumnData = {};
       if (typeof col.width === 'number' && col.width > 0) {
         colObj.w = Math.max(24, Math.round(col.width * 7.5 + 5));
       }
@@ -411,7 +516,7 @@ async function importXlsxBuffer(
       const rIdx = rowNumber - 1;
       if (rIdx > maxRow) maxRow = rIdx;
 
-      const rowObj: Record<string, any> = {};
+      const rowObj: UniverRowData = {};
       if (typeof row.height === 'number' && row.height > 0) {
         rowObj.h = Math.max(16, Math.round((row.height * 4) / 3));
       }
@@ -426,7 +531,6 @@ async function importXlsxBuffer(
         const cIdx = colNumber - 1;
         if (cIdx > maxCol) maxCol = cIdx;
 
-        // Skip slave cells in merged ranges that hold no separate value
         if (cell.isMerged && cell.master !== cell) {
           const slaveStyle = extractExcelCellStyle(cell);
           const slaveStyleId = stylePool.register(slaveStyle);
@@ -437,7 +541,7 @@ async function importXlsxBuffer(
           return;
         }
 
-        const univerCell: Record<string, any> = {};
+        const univerCell: UniverCellData = {};
         let isDateValue = false;
         const val = cell.value;
 
@@ -456,11 +560,12 @@ async function importXlsxBuffer(
           univerCell.t = 1;
         } else if (val && typeof val === 'object') {
           if ('formula' in val || 'sharedFormula' in val) {
-            const formulaStr = cell.formula || (val as ExcelJS.CellFormulaValue).formula;
+            const formulaVal = val as ExcelJS.CellFormulaValue;
+            const formulaStr = cell.formula || formulaVal.formula;
             if (formulaStr) {
               univerCell.f = formulaStr.startsWith('=') ? formulaStr : `=${formulaStr}`;
             }
-            const res = (val as ExcelJS.CellFormulaValue).result;
+            const res = formulaVal.result;
             if (res instanceof Date) {
               univerCell.v = dateToExcelSerial(res);
               univerCell.t = 2;
@@ -478,15 +583,14 @@ async function importXlsxBuffer(
               univerCell.v = String(res.error);
               univerCell.t = 1;
             }
-          } else if ('richText' in val && Array.isArray(val.richText)) {
+          } else if (isRichTextValue(val)) {
             univerCell.v = val.richText.map((rt) => rt.text).join('');
             univerCell.t = 1;
           } else if ('hyperlink' in val) {
             const hlVal = val as ExcelJS.CellHyperlinkValue;
-            univerCell.v =
-              typeof hlVal.text === 'object' && hlVal.text && 'richText' in (hlVal.text as any)
-                ? (hlVal.text as any).richText.map((rt: any) => rt.text).join('')
-                : String(hlVal.text ?? hlVal.hyperlink);
+            univerCell.v = isRichTextValue(hlVal.text)
+              ? hlVal.text.richText.map((rt) => rt.text).join('')
+              : String(hlVal.text ?? hlVal.hyperlink);
             univerCell.t = 1;
           } else if ('error' in val) {
             univerCell.v = String((val as ExcelJS.CellErrorValue).error);
@@ -507,21 +611,14 @@ async function importXlsxBuffer(
       });
     });
 
-    // Merged ranges
-    const mergeData: Array<{
-      startRow: number;
-      startColumn: number;
-      endRow: number;
-      endColumn: number;
-    }> = [];
-    const rawMerges: string[] = (ws as any).model?.merges || [];
+    const mergeData: UniverMergeRange[] = [];
+    const rawMerges = ws.model?.merges ?? [];
     for (const rangeStr of rawMerges) {
       const parsed = parseA1Range(rangeStr);
       if (parsed) mergeData.push(parsed);
     }
 
-    // Frozen panes
-    let freeze = { xSplit: 0, ySplit: 0, startRow: 0, startColumn: 0 };
+    let freeze: UniverFreeze = { xSplit: 0, ySplit: 0, startRow: 0, startColumn: 0 };
     const firstView = ws.views?.[0];
     if (firstView && firstView.state === 'frozen') {
       const xSplit = firstView.xSplit || 0;
@@ -583,9 +680,8 @@ function parseDelimitedValue(raw: string): { v: string | number | boolean; t: nu
   if (lower === 'true') return { v: true, t: 3 };
   if (lower === 'false') return { v: false, t: 3 };
 
-  // Preserve strings with leading zeros (e.g., ZIP codes "02139", IDs "0042")
   if (/^0\d+$/.test(trimmed)) {
-    return { v: raw, t: 4 }; // FORCE_STRING
+    return { v: raw, t: 4 };
   }
 
   if (/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) {
@@ -610,18 +706,17 @@ function importDelimitedText(
   });
 
   const rows = parsed.data || [];
-  // Trim trailing completely empty rows
   while (rows.length > 0 && rows[rows.length - 1].every((c) => c === '')) {
     rows.pop();
   }
 
-  const cellData: Record<string, Record<string, any>> = {};
+  const cellData: Record<string, Record<string, UniverCellData>> = {};
   let maxCol = 0;
 
   rows.forEach((row, rIdx) => {
     if (!Array.isArray(row)) return;
     if (row.length - 1 > maxCol) maxCol = row.length - 1;
-    const rowCells: Record<string, any> = {};
+    const rowCells: Record<string, UniverCellData> = {};
     row.forEach((rawVal, cIdx) => {
       if (rawVal === undefined || rawVal === null || rawVal === '') return;
       const strVal = String(rawVal);
@@ -654,31 +749,37 @@ function importDelimitedText(
 }
 
 function importJsonData(
-  raw: any,
+  raw: unknown,
   workbookId: string,
   workbookName: string
 ): UniverWorkbookSnapshot {
-  // Case 1: Native Univer IWorkbookData snapshot
-  if (raw && typeof raw === 'object' && !Array.isArray(raw) && raw.sheets && typeof raw.sheets === 'object') {
-    const sheetIds = Object.keys(raw.sheets);
+  if (isRecord(raw) && isRecord(raw.sheets)) {
+    const sheetsRecord = raw.sheets as Record<string, Partial<UniverWorksheetData>>;
+    const sheetIds = Object.keys(sheetsRecord);
+    const rawOrder = Array.isArray(raw.sheetOrder)
+      ? raw.sheetOrder.filter((s): s is string => typeof s === 'string')
+      : [];
+    const rawStyles = isRecord(raw.styles)
+      ? (raw.styles as Record<string, UniverStyleData | null>)
+      : {};
     return {
-      ...raw,
+      ...(raw as Partial<UniverWorkbookSnapshot>),
       id: workbookId,
-      name: workbookName || raw.name || 'Imported Workbook',
-      styles: raw.styles || {},
-      sheetOrder: Array.isArray(raw.sheetOrder) && raw.sheetOrder.length > 0 ? raw.sheetOrder : sheetIds,
+      name: workbookName || (typeof raw.name === 'string' ? raw.name : 'Imported Workbook'),
+      styles: rawStyles,
+      sheetOrder: rawOrder.length > 0 ? rawOrder : sheetIds,
+      sheets: sheetsRecord,
     };
   }
 
-  // Case 2: JSON Array of objects or 2D array
   if (Array.isArray(raw)) {
-    const cellData: Record<string, Record<string, any>> = {};
+    const cellData: Record<string, Record<string, UniverCellData>> = {};
     let maxCol = 0;
 
-    if (raw.length > 0 && typeof raw[0] === 'object' && raw[0] !== null && !Array.isArray(raw[0])) {
+    if (raw.length > 0 && isRecord(raw[0])) {
       const headers = Array.from(
         raw.reduce<Set<string>>((set, item) => {
-          if (item && typeof item === 'object') {
+          if (isRecord(item)) {
             Object.keys(item).forEach((k) => set.add(k));
           }
           return set;
@@ -692,9 +793,10 @@ function importJsonData(
       });
 
       raw.forEach((item, rIdx) => {
-        const rowCells: Record<string, any> = {};
+        if (!isRecord(item)) return;
+        const rowCells: Record<string, UniverCellData> = {};
         headers.forEach((h, cIdx) => {
-          const val = item?.[h];
+          const val = item[h];
           if (val === undefined || val === null) return;
           if (typeof val === 'number') rowCells[String(cIdx)] = { v: val, t: 2 };
           else if (typeof val === 'boolean') rowCells[String(cIdx)] = { v: val, t: 3 };
@@ -709,7 +811,7 @@ function importJsonData(
       raw.forEach((row, rIdx) => {
         if (!Array.isArray(row)) return;
         if (row.length - 1 > maxCol) maxCol = row.length - 1;
-        const rowCells: Record<string, any> = {};
+        const rowCells: Record<string, UniverCellData> = {};
         row.forEach((val, cIdx) => {
           if (val === undefined || val === null) return;
           if (typeof val === 'number') rowCells[String(cIdx)] = { v: val, t: 2 };
@@ -817,11 +919,11 @@ export async function exportWorkbookData(
       const sData = snapshot.sheets?.[sId];
       if (!sData) continue;
 
-      // Excel sheet names must be <= 31 chars and unique, without []:*?/\
-      let safeName = String(sData.name || sId)
-        .replace(/[\[\]:*?/\\]/g, '_')
-        .slice(0, 31)
-        .trim() || 'Sheet';
+      let safeName =
+        String(sData.name || sId)
+          .replace(/[[\]:*?/\\]/g, '_')
+          .slice(0, 31)
+          .trim() || 'Sheet';
       let suffix = 1;
       const baseSafe = safeName;
       while (usedSheetNames.has(safeName.toLowerCase())) {
@@ -853,9 +955,8 @@ export async function exportWorkbookData(
 
       const ws = wb.addWorksheet(safeName, wsOpts);
 
-      // Column widths
       if (sData.columnData) {
-        for (const [colIdxStr, colInfo] of Object.entries<any>(sData.columnData)) {
+        for (const [colIdxStr, colInfo] of Object.entries(sData.columnData)) {
           const colNum = Number(colIdxStr) + 1;
           if (Number.isNaN(colNum) || colNum < 1) continue;
           const col = ws.getColumn(colNum);
@@ -866,9 +967,8 @@ export async function exportWorkbookData(
         }
       }
 
-      // Row heights
       if (sData.rowData) {
-        for (const [rowIdxStr, rowInfo] of Object.entries<any>(sData.rowData)) {
+        for (const [rowIdxStr, rowInfo] of Object.entries(sData.rowData)) {
           const rowNum = Number(rowIdxStr) + 1;
           if (Number.isNaN(rowNum) || rowNum < 1) continue;
           const row = ws.getRow(rowNum);
@@ -879,20 +979,18 @@ export async function exportWorkbookData(
         }
       }
 
-      // Cell data
       if (sData.cellData) {
-        for (const [rKey, colsObj] of Object.entries<any>(sData.cellData)) {
+        for (const [rKey, colsObj] of Object.entries(sData.cellData)) {
           const rNum = Number(rKey) + 1;
           if (Number.isNaN(rNum) || rNum < 1 || !colsObj) continue;
 
-          for (const [cKey, uCell] of Object.entries<any>(colsObj)) {
+          for (const [cKey, uCell] of Object.entries(colsObj)) {
             const cNum = Number(cKey) + 1;
             if (Number.isNaN(cNum) || cNum < 1 || !uCell) continue;
 
             const excelCell = ws.getCell(rNum, cNum);
             const resolvedStyle = resolveUniverStyle(uCell.s, stylesMap);
 
-            // Set value / formula
             if (typeof uCell.f === 'string' && uCell.f.trim().length > 0) {
               const rawFormula = uCell.f.startsWith('=') ? uCell.f.slice(1) : uCell.f;
               const resultVal = getUniverCellPlainValue(uCell);
@@ -915,7 +1013,6 @@ export async function exportWorkbookData(
               }
             }
 
-            // Apply styles
             if (resolvedStyle) {
               const font: Partial<ExcelJS.Font> = {};
               if (resolvedStyle.ff) font.name = resolvedStyle.ff;
@@ -972,7 +1069,6 @@ export async function exportWorkbookData(
         }
       }
 
-      // Merged cells
       if (Array.isArray(sData.mergeData)) {
         for (const m of sData.mergeData) {
           if (

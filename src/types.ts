@@ -1,3 +1,7 @@
+import type { IWorkbookData } from '@univerjs/core';
+
+export type WorkbookSnapshot = Partial<IWorkbookData>;
+
 export interface SpreadsheetMetadata {
   id: string;
   name: string;
@@ -5,5 +9,5 @@ export interface SpreadsheetMetadata {
 }
 
 export interface SpreadsheetData extends SpreadsheetMetadata {
-  workbook_snapshot: any;
+  workbook_snapshot: WorkbookSnapshot;
 }

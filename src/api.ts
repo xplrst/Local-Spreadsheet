@@ -1,38 +1,42 @@
-import { SpreadsheetMetadata, SpreadsheetData } from './types';
+import { SpreadsheetMetadata, SpreadsheetData, WorkbookSnapshot } from './types';
 
 const BASE_URL = '/api';
 
 export async function getSheetsList(): Promise<SpreadsheetMetadata[]> {
   const res = await fetch(`${BASE_URL}/sheets`);
   if (!res.ok) throw new Error('Failed to fetch spreadsheet list');
-  return res.json();
+  return (await res.json()) as SpreadsheetMetadata[];
 }
 
 export async function getSheet(id: string): Promise<SpreadsheetData | null> {
-  const res = await fetch(`${BASE_URL}/sheets/${id}`);
+  const res = await fetch(`${BASE_URL}/sheets/${encodeURIComponent(id)}`);
   if (!res.ok) {
     if (res.status === 404) return null;
     throw new Error(`Failed to fetch spreadsheet ${id}`);
   }
-  return res.json();
+  return (await res.json()) as SpreadsheetData;
 }
 
-export async function saveSheet(id: string, name: string, snapshot: any): Promise<{ success: boolean; id: string }> {
-  const res = await fetch(`${BASE_URL}/sheets/${id}`, {
+export async function saveSheet(
+  id: string,
+  name: string,
+  snapshot: WorkbookSnapshot
+): Promise<{ success: boolean; id: string }> {
+  const res = await fetch(`${BASE_URL}/sheets/${encodeURIComponent(id)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, workbook_snapshot: snapshot })
+    body: JSON.stringify({ name, workbook_snapshot: snapshot }),
   });
   if (!res.ok) throw new Error(`Failed to save spreadsheet ${id}`);
-  return res.json();
+  return (await res.json()) as { success: boolean; id: string };
 }
 
 export async function deleteSheet(id: string): Promise<{ success: boolean }> {
-  const res = await fetch(`${BASE_URL}/sheets/${id}`, {
-    method: 'DELETE'
+  const res = await fetch(`${BASE_URL}/sheets/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Failed to delete spreadsheet ${id}`);
-  return res.json();
+  return (await res.json()) as { success: boolean };
 }
 
 export type ExportFormat = 'xlsx' | 'csv' | 'tsv' | 'json';
@@ -53,10 +57,10 @@ export async function importSheetFile(
   });
 
   if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(errBody.error || 'Failed to import spreadsheet file');
   }
-  return res.json();
+  return (await res.json()) as { id: string; name: string; sheetCount: number };
 }
 
 export async function exportSheetFile(
@@ -68,9 +72,9 @@ export async function exportSheetFile(
   const params = new URLSearchParams({ format });
   if (sheetId) params.set('sheetId', sheetId);
 
-  const res = await fetch(`${BASE_URL}/sheets/${id}/export?${params.toString()}`);
+  const res = await fetch(`${BASE_URL}/sheets/${encodeURIComponent(id)}/export?${params.toString()}`);
   if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(errBody.error || 'Failed to export spreadsheet');
   }
 

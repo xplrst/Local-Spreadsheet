@@ -1,10 +1,11 @@
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
-import { db } from './database';
+import { db, SheetPayload } from './database';
 import {
     importBufferToWorkbookData,
     exportWorkbookData,
     ExportFormat,
+    UniverWorkbookSnapshot,
 } from './exchange';
 
 export const router = Router();
@@ -14,14 +15,18 @@ const upload = multer({
     limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB max upload
 });
 
+function getErrorMessage(error: unknown, fallback: string): string {
+    return error instanceof Error ? error.message : fallback;
+}
+
 // GET all spreadsheets (metadata only)
-router.get('/sheets', (req: Request, res: Response) => {
+router.get('/sheets', (_req: Request, res: Response) => {
     try {
         const stmt = db.prepare('SELECT id, name, updated_at FROM spreadsheets ORDER BY updated_at DESC');
         const sheets = stmt.all();
         res.json(sheets);
-    } catch (error: any) {
-        res.status(500).json({ error: error.message });
+    } catch (error: unknown) {
+        res.status(500).json({ error: getErrorMessage(error, 'Failed to fetch spreadsheets.') });
     }
 });
 
@@ -50,8 +55,8 @@ router.post('/sheets/import', upload.single('file'), async (req: Request, res: R
             name: snapshot.name,
             sheetCount: snapshot.sheetOrder.length,
         });
-    } catch (error: any) {
-        res.status(400).json({ error: error.message || 'Failed to import file.' });
+    } catch (error: unknown) {
+        res.status(400).json({ error: getErrorMessage(error, 'Failed to import file.') });
     }
 });
 
@@ -68,12 +73,12 @@ router.get('/sheets/:id/export', async (req: Request, res: Response) => {
         const sheetId = typeof req.query.sheetId === 'string' ? req.query.sheetId : undefined;
 
         const stmt = db.prepare('SELECT * FROM spreadsheets WHERE id = ?');
-        const row = stmt.get(id) as any;
+        const row = stmt.get(id) as SheetPayload | undefined;
         if (!row) {
             return res.status(404).json({ error: 'Spreadsheet not found' });
         }
 
-        const snapshot = JSON.parse(row.workbook_snapshot);
+        const snapshot = JSON.parse(row.workbook_snapshot) as UniverWorkbookSnapshot;
         const result = await exportWorkbookData(snapshot, format, sheetId);
 
         const safeBaseName = String(row.name || 'spreadsheet')
@@ -87,8 +92,8 @@ router.get('/sheets/:id/export', async (req: Request, res: Response) => {
             `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`
         );
         res.send(result.buffer);
-    } catch (error: any) {
-        res.status(500).json({ error: error.message || 'Failed to export spreadsheet.' });
+    } catch (error: unknown) {
+        res.status(500).json({ error: getErrorMessage(error, 'Failed to export spreadsheet.') });
     }
 });
 
@@ -96,16 +101,16 @@ router.get('/sheets/:id/export', async (req: Request, res: Response) => {
 router.get('/sheets/:id', (req: Request, res: Response) => {
     try {
         const stmt = db.prepare('SELECT * FROM spreadsheets WHERE id = ?');
-        const sheet = stmt.get(req.params.id) as any;
+        const sheet = stmt.get(req.params.id) as SheetPayload | undefined;
         if (!sheet) {
             return res.status(404).json({ error: 'Spreadsheet not found' });
         }
         res.json({
             ...sheet,
-            workbook_snapshot: JSON.parse(sheet.workbook_snapshot)
+            workbook_snapshot: JSON.parse(sheet.workbook_snapshot) as UniverWorkbookSnapshot
         });
-    } catch (error: any) {
-        res.status(500).json({ error: error.message });
+    } catch (error: unknown) {
+        res.status(500).json({ error: getErrorMessage(error, 'Failed to fetch spreadsheet.') });
     }
 });
 
@@ -113,9 +118,11 @@ router.get('/sheets/:id', (req: Request, res: Response) => {
 router.post('/sheets/:id', (req: Request, res: Response) => {
     try {
         const { id } = req.params;
-        const { name, workbook_snapshot } = req.body;
+        const body = req.body as { name?: unknown; workbook_snapshot?: unknown };
+        const name = typeof body?.name === 'string' ? body.name : '';
+        const workbook_snapshot = body?.workbook_snapshot;
 
-        if (!name || !workbook_snapshot) {
+        if (!name || !workbook_snapshot || typeof workbook_snapshot !== 'object') {
             return res.status(400).json({ error: 'Missing payload requirements (name or workbook_snapshot).' });
         }
 
@@ -130,8 +137,8 @@ router.post('/sheets/:id', (req: Request, res: Response) => {
         
         stmt.run(id, name, JSON.stringify(workbook_snapshot));
         res.json({ success: true, id });
-    } catch (error: any) {
-        res.status(500).json({ error: error.message });
+    } catch (error: unknown) {
+        res.status(500).json({ error: getErrorMessage(error, 'Failed to save spreadsheet.') });
     }
 });
 
@@ -145,7 +152,7 @@ router.delete('/sheets/:id', (req: Request, res: Response) => {
             return res.status(404).json({ error: 'Spreadsheet not found' });
         }
         res.json({ success: true });
-    } catch (error: any) {
-        res.status(500).json({ error: error.message });
+    } catch (error: unknown) {
+        res.status(500).json({ error: getErrorMessage(error, 'Failed to delete spreadsheet.') });
     }
 });

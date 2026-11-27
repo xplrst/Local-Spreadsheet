@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import type { IDisposable, IWorkbookData, Univer } from '@univerjs/core';
 import { createUniver, LocaleType } from '@univerjs/presets';
 
 // Preset modules
@@ -54,16 +55,20 @@ const enUS = {
   ...drawingEnUS,
 };
 
+type UniverWorkbookInstance = ReturnType<
+  ReturnType<typeof createUniver>['univerAPI']['createUniverSheet']
+>;
+
 export interface UniverSheetHandle {
-  getSnapshot: () => any | null;
+  getSnapshot: () => Partial<IWorkbookData> | null;
   getActiveSheetId: () => string | undefined;
 }
 
 interface UniverSheetProps {
   id: string;
   name: string;
-  snapshot: any;
-  onSave: (snapshot: any) => void;
+  snapshot: Partial<IWorkbookData> | null;
+  onSave: (snapshot: Partial<IWorkbookData>) => void;
 }
 
 export const UniverSheet = forwardRef<UniverSheetHandle, UniverSheetProps>(function UniverSheet(
@@ -71,8 +76,8 @@ export const UniverSheet = forwardRef<UniverSheetHandle, UniverSheetProps>(funct
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const univerRef = useRef<any>(null);
-  const workbookRef = useRef<any>(null);
+  const univerRef = useRef<Univer | null>(null);
+  const workbookRef = useRef<UniverWorkbookInstance | null>(null);
   const isInitializedRef = useRef<boolean>(false);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
@@ -88,7 +93,7 @@ export const UniverSheet = forwardRef<UniverSheetHandle, UniverSheetProps>(funct
     },
     getActiveSheetId: () => {
       try {
-        return workbookRef.current?.getActiveSheet?.()?.getSheetId?.();
+        return workbookRef.current?.getActiveSheet()?.getSheetId();
       } catch {
         return undefined;
       }
@@ -99,10 +104,10 @@ export const UniverSheet = forwardRef<UniverSheetHandle, UniverSheetProps>(funct
     if (!containerRef.current) return;
 
     let isEffectActive = true;
-    let initTimer: any = null;
-    let saveTimer: any = null;
-    let disposable: any = null;
-    let univerInstance: any = null;
+    let initTimer: ReturnType<typeof setTimeout> | null = null;
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    let disposable: IDisposable | null = null;
+    let univerInstance: Univer | null = null;
 
     isInitializedRef.current = false;
 
@@ -119,7 +124,7 @@ export const UniverSheet = forwardRef<UniverSheetHandle, UniverSheetProps>(funct
         workbookRef.current = null;
       }
 
-      containerRef.current.innerHTML = '';
+      containerRef.current.replaceChildren();
 
       try {
         const { univer, univerAPI } = createUniver({
@@ -127,7 +132,6 @@ export const UniverSheet = forwardRef<UniverSheetHandle, UniverSheetProps>(funct
           locales: {
             [LocaleType.EN_US]: enUS,
           },
-          container: containerRef.current,
           presets: [
             UniverSheetsCorePreset({
               container: containerRef.current,
@@ -146,19 +150,21 @@ export const UniverSheet = forwardRef<UniverSheetHandle, UniverSheetProps>(funct
             UniverSheetsThreadCommentPreset(),
             UniverSheetsDrawingPreset(),
           ],
-        } as any);
+        });
 
         if (!isEffectActive) {
           try {
             univer.dispose();
-          } catch (e) {}
+          } catch {
+            // Ignore disposal error during teardown
+          }
           return;
         }
 
         univerRef.current = univer;
         univerInstance = univer;
 
-        const workbookData = snapshot || {
+        const workbookData: Partial<IWorkbookData> = snapshot || {
           id: id,
           name: name || "Untitled Sheet",
           sheetOrder: ["sheet-01"],
@@ -224,6 +230,8 @@ export const UniverSheet = forwardRef<UniverSheetHandle, UniverSheetProps>(funct
         }
       }
     };
+    // Intentionally re-init only when document ID changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   return (
