@@ -1,0 +1,6 @@
+{
+  "name": "Univer SQLite Spreadsheet",
+  "description": "A collaborative-ready spreadsheet workspace powered by Univer SDK and persistent SQLite database.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
